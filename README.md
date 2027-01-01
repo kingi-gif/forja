@@ -43,7 +43,12 @@ Datos en `data/forja.db` (SQLite). Acceso en Noctalia como **Forja** y tarjeta c
 - **Vista previa de desarrollador**: botón **Vista previa** en cada app del panel muestra la ficha tal como la ve un usuario (hero, estrellas, precio/descuento, etiquetas, capturas, video, módulo opcional y reseñas), con botones deshabilitados.
 - **Módulos de pago (DLC)**: Brawlhalla Coach es **gratis** y su módulo **Análisis con IA** cuesta **$30 MXN** pago único; la compra entrega un código `BHIA-…` para activar la IA en la app. `POST /api/account/purchase-addon`.
 - **Cuenta con correo y contraseña propia**: registro/inicio de sesión con contraseña hasheada PBKDF2-SHA256 (mínimo 6 caracteres), cambio de contraseña, biblioteca, lista de deseos, compras, licencias, comprobantes y bandeja de correos simulada; recuperas tus apps al entrar con el mismo correo y contraseña en otro dispositivo.
-- **Verificación en 2 pasos (2FA)**: TOTP compatible con Google Authenticator/Aegis/1Password + 8 códigos de recuperación de un solo uso; activar/desactivar desde Mi cuenta; el login pide correo+contraseña y luego el código.
+- **Verificación de correo y teléfono**: desde Mi cuenta se envía un código de 6 dígitos al correo y otro por SMS al teléfono vinculado; en local los códigos se muestran en pantalla y quedan en las bandejas simuladas (`email_outbox` / `sms_outbox`); en internet se envían por Gmail y SMS/Twilio.
+- **Verificación en 2 pasos (2FA)**: dos métodos:
+  - **App de autenticación (TOTP)**: Google Authenticator/Aegis/1Password + 8 códigos de recuperación de un solo uso.
+  - **SMS al teléfono vinculado**: código de 6 dígitos en cada inicio de sesión.
+  - Activar/desactivar desde Mi cuenta; el login pide correo+contraseña y luego el código.
+- **Ventana nativa de escritorio**: `bin/forja start` abre Forja en una ventana propia (GTK + WebKit2 vía `edith-app-window`), sin abrir el navegador; `--no-browser` sirve para modo headless/servicio.
 - **Modo desarrollador vinculado a la cuenta**: el botón solo aparece a cuentas con modo desarrollador activado; el dueño (`cavazosluis033@gmail.com`) queda vinculado como `LuisTheKing` con las 10 apps oficiales; cada desarrollador activa su alias único desde Mi cuenta, publica y edita con su sesión y solo ve sus propias ventas/ingresos; `/api/developer` sin token responde 400.
 - **Fichas editables por el desarrollador**: banner, color de acento, etiquetas, capturas, video, precio y descuentos con fecha de fin; Forja sugiere descuentos automáticamente.
 - **Compras locales**: precio con descuento, comisión/payout, licencia `FORJA-…`, comprobante y correo al comprador (simulado en local; Gmail/Resend en internet).
@@ -58,7 +63,7 @@ Datos en `data/forja.db` (SQLite). Acceso en Noctalia como **Forja** y tarjeta c
   - `GET /api/health`, `GET /api/meta`, `GET /api/apps`, `GET /api/apps/{slug}`, `GET /api/pack`, `GET /api/export/catalog`, `GET /api/terms`, `GET /api/environment`.
   - `GET /api/submissions`, `POST /api/submissions`, `GET /api/submissions/{id}`.
   - `GET /api/developer?token=` (solo cuenta vinculada), `GET/POST /api/apps/{slug}/reviews`, `POST /api/system/install|uninstall`, `GET /api/system/actions`.
-  - `GET /api/home?token=`, `POST /api/account/register|/api/account/login|/api/account/password`, `POST /api/account/2fa/setup|enable|disable|verify`, `POST /api/developer/activate|deactivate`, `GET /api/account/me?token=`, `POST /api/account/wishlist`, `POST /api/account/purchase`, `POST /api/developer/apps/{slug}`.
+  - `GET /api/home?token=`, `POST /api/account/register|/api/account/login|/api/account/password`, `POST /api/account/2fa/setup|enable|disable|verify|send-code`, `POST /api/account/email/send-code|verify`, `POST /api/account/phone/send-code|verify`, `POST /api/developer/activate|deactivate`, `GET /api/account/me?token=`, `POST /api/account/wishlist`, `POST /api/account/purchase`, `POST /api/developer/apps/{slug}`.
   - Escrituras solo desde local (403 desde red); los paquetes nunca se ejecutan al analizarlos.
 - PWA instalable con manifest y service worker (nunca cachea `/api/`).
 

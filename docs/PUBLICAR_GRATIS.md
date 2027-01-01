@@ -160,3 +160,14 @@ Además, en ambos casos la pasarela envía su propio recibo. La licencia puede i
 - **Dueño**: la cuenta `cavazosluis033@gmail.com` se marca `role=owner`, `developer_mode=1`, `developer_name=LuisTheKing` y ve las 10 apps oficiales.
 - **Desarrolladores nuevos**: activan el modo desarrollador en Mi cuenta con un alias único (el nombre `LuisTheKing` está reservado); al publicar, el servidor toma el nombre desde la sesión, no del formulario; al editar también se valida por token.
 - **Botón**: el enlace “Modo desarrollador” está oculto en la navegación hasta que la cuenta tenga el modo activado. En internet, el mismo flujo se protege con sesión en Cloudflare Worker/D1 + 2FA TOTP (o passkeys) y nunca se exponen ingresos por nombre.
+
+
+## 9. Verificación de correo, teléfono y 2FA por SMS
+
+- **Correo**: `POST /api/account/email/send-code` genera un código de 6 dígitos (10 min), guarda su hash y encola el correo en `email_outbox`; `POST /api/account/email/verify` marca `email_verified=1`. En internet el envío real se hace con Gmail/Apps Script o Resend/Brevo.
+- **Teléfono**: `POST /api/account/phone/send-code` normaliza el número (`+52…`), guarda `phone` y encola un SMS en `sms_outbox`; `POST /api/account/phone/verify` marca `phone_verified=1`. En internet, el envío real usa Twilio/WhatsApp Cloud API/Vonage (o un Worker que llame a la API del proveedor).
+- **2FA**:
+  - `totp`: app de autenticación (Google Authenticator/Aegis/1Password) + 8 códigos de recuperación.
+  - `sms`: requiere teléfono verificado; `POST /api/account/2fa/send-code {purpose:"enable"|"disable"}` envía un código SMS; `POST /api/account/2fa/enable {method:"sms", code}` activa; el login envía automáticamente un código SMS (`login_sms`) y `POST /api/account/2fa/verify` lo valida.
+- En local los códigos se muestran en la UI (modo demo) y quedan en bandejas simuladas; en producción nunca se muestran al cliente: se envían al correo/teléfono real.
+- **Multiplataforma**: Forja sigue siendo PWA + escritorio Linux/Windows (`Forja-AppImage`, `.tar.gz`, ZIP portable) y la API es la misma para móvil; la verificación por correo/SMS funciona igual en todos.
