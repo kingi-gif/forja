@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Forja
+GenericName=Tienda de apps
+Comment=Tienda local-first de apps de LuisTheKing y desarrolladores
+Exec=forja start
+Icon=org.edith.Forja
+Terminal=false
+Categories=Utility;Development;
+Keywords=forja;tienda;apps;marketplace;luistheking;
+StartupNotify=true
+StartupWMClass=forja

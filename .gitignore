@@ -1,0 +1,21 @@
+# Datos locales y secretos
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+.env
+.env.*
+# Artefactos de compilación
+dist/
+build/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+# Sistema
+.DS_Store
+*.swp

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.edith.Forja</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Forja</name>
+  <summary>Tienda local-first de apps de LuisTheKing y desarrolladores</summary>
+  <summary xml:lang="en">Local-first app store for LuisTheKing apps and independent developers</summary>
+  <description>
+    <p>
+      Forja es una tienda local-first de aplicaciones propias y de desarrolladores independientes.
+      El catálogo, los envíos y las reseñas viven en tu equipo; no requiere servidores propios ni cuentas.
+    </p>
+    <ul>
+      <li>Catálogo de apps oficiales y de comunidad con búsqueda, filtros, precios y etiquetas.</li>
+      <li>Pack Esencial LuisTheKing y detección de apps locales y Flatpak instaladas.</li>
+      <li>Publicación de apps con análisis automático sin ejecutar el archivo (SHA-256, ZIP/TAR y patrones de riesgo).</li>
+      <li>Comisión solo si el desarrollador decide lucrar: 5 % inicial que baja hasta 0.5 %; apps gratis 0 %.</li>
+      <li>Instalación y desinstalación segura vía Flatpak, winget/Microsoft Store y Homebrew Cask, con bloqueo de juegos.</li>
+      <li>Instalable como aplicación web (PWA) en Android, iPhone y escritorio, y como app de escritorio local.</li>
+    </ul>
+    <p>
+      La tienda puede exportar su catálogo como archivos estáticos para publicarlo en un CDN gratuito
+      y funciona sin conexión con su servidor local.
+    </p>
+  </description>
+  <developer id="org.edith">
+    <name>Edith</name>
+  </developer>
+  <launchable type="desktop-id">org.edith.Forja.desktop</launchable>
+  <provides>
+    <binary>forja</binary>
+  </provides>
+  <url type="homepage">https://github.com/luistheking/forja</url>
+  <categories>
+    <category>Utility</category>
+    <category>Development</category>
+  </categories>
+  <keywords>
+    <keyword>forja</keyword>
+    <keyword>tienda</keyword>
+    <keyword>apps</keyword>
+    <keyword>marketplace</keyword>
+    <keyword>desarrolladores</keyword>
+  </keywords>
+  <releases>
+    <release version="0.9.0" date="2027-01-01">
+      <description>
+        <p>Verificación de correo y teléfono, 2FA por app o SMS, ventana nativa de escritorio, descarga gratis de apps propias para el desarrollador, vista previa de ficha para desarrolladores, Brawlhalla Coach gratis con módulo Análisis con IA de $30 MXN, verificación en 2 pasos (TOTP + códigos de recuperación), modo desarrollador vinculado a la cuenta y privado, cuenta con correo y contraseña propia (PBKDF2), biblioteca, compras con licencia y comprobante, descuentos y personalización de fichas, inicio con recomendaciones automáticas y correos simulados. Empaquetado para tiendas: PWA instalable, AppImage, tarball Linux y ZIP portable de Windows.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <recommends>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </recommends>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+</component>

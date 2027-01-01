@@ -1,0 +1,43 @@
+app-id: org.edith.Forja
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: forja
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --persist=.local/share/forja
+
+modules:
+  - name: forja
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/forja /app/bin
+      - cp -r forja /app/share/forja/forja
+      - find /app/share/forja -name '__pycache__' -type d -prune -exec rm -rf {} +
+      - install -Dm644 VERSION /app/share/forja/VERSION
+      - install -Dm644 packaging/org.edith.Forja.desktop /app/share/applications/org.edith.Forja.desktop
+      - install -Dm644 packaging/org.edith.Forja.metainfo.xml /app/share/metainfo/org.edith.Forja.metainfo.xml
+      - install -Dm644 packaging/org.edith.Forja.png /app/share/icons/hicolor/256x256/apps/org.edith.Forja.png
+      - install -Dm644 forja/static/icon.svg /app/share/icons/hicolor/scalable/apps/org.edith.Forja.svg
+      - install -Dm755 packaging/flatpak/forja-launcher.sh /app/bin/forja
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - dist
+          - build
+          - __pycache__
+          - "*.pyc"
+          - "*.db"
+          - "*.db-wal"
+          - "*.db-shm"
+          - data/logs
+          - data/run
+          - data/catalog
+          - data/uploads
+          - tests

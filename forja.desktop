@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Forja
+Comment=Tienda local-first de apps de LuisTheKing y desarrolladores
+Exec=/home/luistheking/Proyectos/forja/bin/forja start
+Icon=/home/luistheking/Proyectos/forja/assets/forja-256.png
+Terminal=false
+Categories=Utility;Development;Office;
+Keywords=forja;tienda;apps;marketplace;luistheking;
+StartupNotify=true

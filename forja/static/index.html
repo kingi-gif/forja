@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ea580c">
+  <meta name="description" content="Forja: tienda local-first de apps de LuisTheKing y desarrolladores.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Forja">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/styles.css?v=0.9.0">
+  <title>Forja · Tienda de apps</title>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="/static/icon.svg" alt="Forja" width="46" height="46">
+      <div><p class="eyebrow">Tienda de apps · local-first</p><h1>Forja</h1></div>
+    </div>
+    <nav class="top-nav" aria-label="Secciones">
+      <a href="#inicio" class="nav-link is-active" data-nav="inicio">Inicio</a>
+      <a href="#catalogo" class="nav-link" data-nav="catalogo">Catálogo</a>
+      <a href="#pack" class="nav-link" data-nav="pack">Pack Esencial</a>
+      <a href="#cuenta" class="nav-link" data-nav="cuenta">Mi cuenta</a>
+      <a href="#publicar" class="nav-link" data-nav="publicar">Publicar app</a>
+      <a href="#desarrollador" class="nav-link" data-nav="desarrollador" id="nav-dev" hidden>Modo desarrollador</a>
+    </nav>
+    <div class="top-pills">
+      <span class="commission-pill" id="env-pill" hidden></span>
+      <span class="commission-pill">Comisión desde <strong>5 %</strong> · mínimo 0.5 %</span>
+    </div>
+  </header>
+  <main>
+    <section id="view-inicio" class="view">
+      <div id="home-hero"></div>
+      <div class="hero-stats home-stats" id="stats"></div>
+      <div class="home-section">
+        <div class="section-head"><div><p class="kicker">Selección automática</p><h3>Mejor valoradas</h3></div><a class="section-link" href="#catalogo" data-goto="catalogo">Ver catálogo completo →</a></div>
+        <div id="home-top" class="rail"></div>
+      </div>
+      <div class="home-section" id="home-offers-section" hidden>
+        <div class="section-head"><div><p class="kicker">Descuentos de creadores</p><h3>En oferta</h3></div></div>
+        <div id="home-offers" class="rail"></div>
+      </div>
+      <div class="home-section">
+        <div class="section-head"><div><p class="kicker">Para ti</p><h3 id="home-reco-title">Recomendadas para ti</h3></div><span class="small muted" id="home-reco-note"></span></div>
+        <div id="home-reco" class="rail"></div>
+      </div>
+    </section>
+
+    <section id="view-catalogo" class="view" hidden>
+      <div class="page-head">
+        <div><p class="eyebrow">Explora</p><h2>Catálogo completo</h2><p class="sub">Apps propias y de desarrolladores independientes. Pago único, actualizaciones de por vida y cero suscripciones. La comisión de Forja solo aplica si el desarrollador decide lucrar: empieza en 5 % y baja hasta 0.5 %; las apps gratis tienen 0 %.</p></div>
+        <div class="hero-actions"><a href="#pack" class="btn primary" data-goto="pack">Pack Esencial · $149 MXN</a><a href="#publicar" class="btn secondary" data-goto="publicar">Publicar mi app</a></div>
+      </div>
+      <div class="source-tabs" id="source-tabs" role="tablist" aria-label="Origen de apps">
+        <button type="button" class="source-btn is-active" data-source="forja">Apps de Forja</button>
+        <button type="button" class="source-btn" data-source="local">Mi sistema</button>
+        <button type="button" class="source-btn" data-source="flatpak">Flatpak / Flathub</button>
+        <button type="button" class="btn secondary sm" id="refresh-system" hidden>↻ Recargar</button>
+      </div>
+      <p id="source-note" class="source-note" hidden></p>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Buscar app, desarrollador, categoría…" autocomplete="off">
+        <select id="filter-category" aria-label="Categoría"></select>
+        <select id="filter-platform" aria-label="Plataforma"></select>
+      </div>
+      <div id="apps" class="app-grid"></div>
+    </section>
+
+    <section id="view-pack" class="view" hidden>
+      <div id="pack-content"></div>
+    </section>
+
+    <section id="view-cuenta" class="view" hidden>
+      <div class="page-head">
+        <div><p class="eyebrow">Tu identidad</p><h2>Mi cuenta y biblioteca</h2><p class="sub">Entra con tu correo (Gmail u otro) para conservar tus apps, lista de deseos, licencias y comprobantes en tus dispositivos.</p></div>
+      </div>
+      <div id="account-panel"></div>
+    </section>
+
+    <section id="view-publicar" class="view" hidden>
+      <div class="page-head">
+        <div><p class="eyebrow">Para desarrolladores</p><h2>Publica tu app en Forja</h2><p class="sub">Sube tu programa, lo analizamos automáticamente sin ejecutarlo y, si pasa el análisis, queda publicado. Tú decides si es gratis (0 % de comisión) o de pago: la comisión empieza en 5 % y baja 1 % por cada app publicada hasta 0.5 % mínimo.</p></div>
+      </div>
+      <div class="publish-layout">
+        <section class="card">
+          <form id="publish-form" class="form-grid" novalidate>
+            <label class="field span2"><span>Nombre de la app</span><input id="pub-name" maxlength="80" required placeholder="Ej. Mi Agenda"></label>
+            <label class="field"><span>Desarrollador</span><input id="pub-dev" maxlength="80" required placeholder="Tu nombre o alias"></label>
+            <label class="field"><span>Versión</span><input id="pub-version" maxlength="30" value="0.1.0"></label>
+            <label class="field span2"><span>Resumen corto</span><input id="pub-summary" maxlength="200" placeholder="Una línea que explique qué hace"></label>
+            <label class="field span2"><span>Descripción</span><textarea id="pub-desc" maxlength="1500" placeholder="Qué hace, cómo se usa, qué datos guarda…"></textarea></label>
+            <label class="field"><span>Categoría</span><select id="pub-category"></select></label>
+            <label class="check-field span2"><input type="checkbox" id="pub-monetize" checked> Quiero lucrar con esta app (precio mayor a 0). Si lo desactivas, es gratis y Forja no cobra comisión.</label>
+            <label class="field" id="pub-price-field"><span>Precio (MXN)</span><input id="pub-price" type="number" min="0" step="1" value="0"></label>
+            <div class="field"><span>Comisión de Forja</span><div id="pub-commission" class="fee-static">—</div></div>
+            <div class="field span2"><span>Plataformas</span><div id="pub-platforms" class="checks"></div></div>
+            <label class="field span2"><span>Archivo de tu app <small>máx. 25 MB (.zip, .tar.gz, .AppImage, .deb, .exe, .apk, .py, etc.)</small></span><input id="pub-file" type="file" required></label>
+            <div class="span2 fee-preview" id="fee-preview">Comisión 4 % · Recibes 96 % de cada venta · Apps gratis: 0 %.</div>
+            <div class="span2 form-actions"><button type="submit" class="btn primary" id="pub-submit">Analizar y publicar</button><span id="pub-status" class="small muted"></span></div>
+          </form>
+          <div id="pub-result" class="scan-result" hidden></div>
+          <p class="muted small">El análisis es automático y estático (nunca ejecutamos tu archivo). Si está instalado ClamAV, también se usa. Un resultado “revisar” deja la app pendiente de revisión humana; “bloqueado” la rechaza.</p>
+        </section>
+        <aside class="card">
+          <div class="card-head"><div><p class="kicker">Recientes</p><h3>Envíos a Forja</h3></div></div>
+          <div id="submissions" class="submissions"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="view-desarrollador" class="view" hidden>
+      <div class="page-head">
+        <div><p class="eyebrow">Para creadores</p><h2>Modo desarrollador</h2><p class="sub">Consulta tus apps publicadas, estadísticas, reseñas, comisión efectiva y logros. Edita el banner, color, etiquetas, precio y descuentos de cada app; Forja te sugiere descuentos para atraer compradores. Empiezas con 5 % de comisión; cada app nueva baja 1 % hasta un mínimo de 0.5 %. Las apps gratuitas tienen 0 % de comisión.</p></div>
+      </div>
+      <div id="dev-account-bar" class="card" hidden></div>
+      <div id="dev-panel" class="dev-panel"><div class="card muted">Inicia sesión con tu cuenta para ver tu panel de desarrollador.</div></div>
+    </section>
+  </main>
+  <footer class="credit">Creado por <strong>LuisTheKing</strong> · Forja es local-first y no se queda con tus datos · <button type="button" class="link-btn" id="terms-btn">Términos y condiciones</button></footer>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-stack"></div>
+  <script src="/static/app.js?v=0.9.0" defer></script>
+</body>
+</html>
