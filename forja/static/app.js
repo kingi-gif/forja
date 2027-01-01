@@ -3,7 +3,7 @@
   const state = {
     meta: null, apps: [], pack: null, submissions: [], view: 'inicio', selectedFile: null,
     source: 'forja', systemData: null, devInfo: null, devName: '', account: null,
-    token: localStorage.getItem('forja_token') || '', home: null, wishlist: new Set(),
+    token: localStorage.getItem('forja_token') || '', home: null, wishlist: new Set(), payments: null,
   };
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -561,6 +561,29 @@
     try { applyAccount(await api('/api/account/me?token=' + encodeURIComponent(state.token))); }
     catch (e) { state.token = ''; state.account = null; localStorage.removeItem('forja_token'); syncWishlistFromAccount(); updateNavForAccount(); }
   }
+  function configuredPaymentProviders() {
+    const providers = (state.payments && state.payments.providers) || {};
+    return Object.keys(providers).filter((key) => providers[key] && providers[key].configured);
+  }
+  function pickPaymentProvider() {
+    const options = configuredPaymentProviders();
+    if (!options.length) return '';
+    if (options.length === 1) return options[0];
+    return window.confirm('¿Pagar con Stripe? Acepta para Stripe o cancela para Mercado Pago.') ? 'stripe' : 'mercadopago';
+  }
+  async function startRealCheckout(kind, slug, provider, extra = {}) {
+    const res = await api('/api/payments/checkout', {
+      method: 'POST',
+      body: { token: state.token, app_slug: slug, provider, kind, ...extra },
+    });
+    const label = provider === 'stripe' ? 'Stripe' : 'Mercado Pago';
+    toast(`Pago abierto con ${label}. Referencia ${res.reference}. Al confirmarse recibirás licencia y recibo.`);
+    if (res.checkout_url) {
+      const opened = window.open(res.checkout_url, '_blank', 'noopener');
+      if (!opened) window.location.href = res.checkout_url;
+    }
+    closeModal();
+  }
   async function buyApp(slug) {
     const app = appBySlug(slug);
     const own = isOwnApp(app);
@@ -570,7 +593,13 @@
       return;
     }
     const name = app ? app.name : slug;
+    const provider = own ? '' : pickPaymentProvider();
     if (!own && !window.confirm(`¿Confirmar compra de ${name} por ${app ? app.price_label : ''}?`)) return;
+    if (provider) {
+      try { await startRealCheckout('app', slug, provider); }
+      catch (e) { toast(e.message || 'No se pudo iniciar el pago.', 'error'); }
+      return;
+    }
     try {
       const res = await api('/api/account/purchase', { method: 'POST', body: { token: state.token, app_slug: slug } });
       state.account = res; syncWishlistFromAccount();
@@ -598,7 +627,13 @@
     const name = app ? app.name : slug;
     const label = app && app.addon_name ? app.addon_name : 'Análisis con IA';
     const price = app && app.addon_price_label ? app.addon_price_label : '$30 MXN';
+    const provider = pickPaymentProvider();
     if (!window.confirm(`¿Comprar ${label} para ${name} por ${price}? Es un pago único.`)) return;
+    if (provider) {
+      try { await startRealCheckout('addon', slug, provider, { addon_key: 'ai' }); }
+      catch (e) { toast(e.message || 'No se pudo iniciar el pago del módulo.', 'error'); }
+      return;
+    }
     try {
       const res = await api('/api/account/purchase-addon', { method: 'POST', body: { token: state.token, app_slug: slug } });
       state.account = res; syncWishlistFromAccount();
@@ -934,8 +969,8 @@
   }
   async function init() {
     try {
-      const [meta, pack] = await Promise.all([api('/api/meta'), api('/api/pack')]);
-      state.meta = meta; state.pack = pack;
+      const [meta, pack, payStatus] = await Promise.all([api('/api/meta'), api('/api/pack'), api('/api/payments/status')]);
+      state.meta = meta; state.pack = pack; state.payments = payStatus;
       renderMeta(); renderPack(); updateFeePreview();
       await loadAccount();
       updateNavForAccount(); await loadDeveloperInfo();

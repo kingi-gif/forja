@@ -142,6 +142,7 @@ Además, en ambos casos la pasarela envía su propio recibo. La licencia puede i
 ### Estado actual local
 
 - `/api/account/purchase` simula la compra: calcula importe final (con descuento activo), comisión y payout; crea la licencia `FORJA-…`; guarda la compra y el recibo; encola el correo en `email_outbox` (bandeja simulada visible en «Mi cuenta»).
+- **Pagos reales implementados** en `forja/payments.py`: adaptadores `StripeAdapter` y `MercadoPagoAdapter` que leen las claves solo de variables de entorno (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`); nunca se escriben en disco, ni en la base de datos, ni se devuelven por la API. `POST /api/payments/checkout` crea la orden con comisión Forja (`fee_cents`/`payout_cents`) y la sesión/preferencia real; los webhooks `POST /api/payments/webhook/stripe|mercadopago` validan firma (y en Mercado Pago consultan el pago autenticado), son idempotentes por `event_id`, verifican monto/moneda, generan licencia/biblioteca y envían el recibo automático por Gmail (`GmailAdapter`, `GMAIL_USER` + `GMAIL_APP_PASSWORD`). Si Gmail no está configurado, el recibo queda encolado en `email_outbox` (`local-demo`). `GET /api/payments/status` muestra solo si cada proveedor está configurado, sin exponer claves; `GET /api/payments/order?token=…&reference=…` consulta el estado de una orden.
 - `/api/account` y `/api/account/me` gestionan la sesión por correo; `/api/account/wishlist` la lista de deseos.
 
 ## 7. Funciones tipo Steam sin servidor dedicado

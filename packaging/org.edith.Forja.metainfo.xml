@@ -44,7 +44,7 @@
     <keyword>desarrolladores</keyword>
   </keywords>
   <releases>
-    <release version="0.9.0" date="2027-01-01">
+    <release version="0.9.1" date="2027-01-01">
       <description>
         <p>Verificación de correo y teléfono, 2FA por app o SMS, ventana nativa de escritorio, descarga gratis de apps propias para el desarrollador, vista previa de ficha para desarrolladores, Brawlhalla Coach gratis con módulo Análisis con IA de $30 MXN, verificación en 2 pasos (TOTP + códigos de recuperación), modo desarrollador vinculado a la cuenta y privado, cuenta con correo y contraseña propia (PBKDF2), biblioteca, compras con licencia y comprobante, descuentos y personalización de fichas, inicio con recomendaciones automáticas y correos simulados. Empaquetado para tiendas: PWA instalable, AppImage, tarball Linux y ZIP portable de Windows.</p>
       </description>

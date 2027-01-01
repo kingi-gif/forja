@@ -2,7 +2,7 @@
 
 APP_ID = "forja"
 APP_NAME = "Forja"
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 OWNER = "LuisTheKing"
 COMMISSION_BPS = 100  # 1 %
 

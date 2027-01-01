@@ -12,6 +12,7 @@ from typing import Any
 
 from . import APP_ID, APP_NAME, VERSION
 from .service import ForjaService, NotFoundError, ValidationError
+from .payments import PaymentConfigError, PaymentError
 from . import catalog as system_catalog
 from . import system_ops
 
@@ -87,20 +88,26 @@ class ForjaHandler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str) -> None:
         self._json({"ok": False, "error": message}, status)
 
-    def _read_json(self) -> dict[str, Any]:
+    def _read_raw_body(self, max_bytes: int | None = None) -> bytes:
         raw_len = self.headers.get("Content-Length")
         if not raw_len:
-            return {}
+            return b""
         try:
             length = int(raw_len)
         except ValueError as exc:
             raise ValidationError("Content-Length inválido.") from exc
         if length <= 0:
-            return {}
-        if length > MAX_BODY:
+            return b""
+        limit = max_bytes if max_bytes is not None else MAX_BODY
+        if length > limit:
             self.close_connection = True
             raise ValidationError("El cuerpo es demasiado grande.")
-        raw = self.rfile.read(length)
+        return self.rfile.read(length)
+
+    def _read_json(self) -> dict[str, Any]:
+        raw = self._read_raw_body()
+        if not raw:
+            return {}
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype and ctype != "application/json":
             raise ValidationError("Se requiere Content-Type application/json.")
@@ -148,8 +155,23 @@ class ForjaHandler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 self._json({"ok": True, "app": APP_NAME, "app_id": APP_ID, "version": VERSION})
                 return
-            if path.startswith("/api/") and method != "GET" and not self._is_local():
+            is_payment_webhook = bool(re.fullmatch(r"/api/payments/webhook/(stripe|mercadopago)", path))
+            if path.startswith("/api/") and method != "GET" and not self._is_local() and not is_payment_webhook:
                 self._error(403, "La escritura solo está permitida desde este equipo.")
+                return
+            if is_payment_webhook and method == "POST":
+                raw = self._read_raw_body(max_bytes=2 * 1024 * 1024)
+                headers = {str(k).lower(): str(v) for k, v in self.headers.items()}
+                self._json(svc.handle_payment_webhook(path.rsplit("/", 1)[-1], raw, headers=headers, query=query))
+                return
+            if path == "/api/payments/status" and method == "GET":
+                self._json(svc.payments_status())
+                return
+            if path == "/api/payments/checkout" and method == "POST":
+                self._json(svc.create_payment_checkout(self._read_json()), 201)
+                return
+            if path == "/api/payments/order" and method == "GET":
+                self._json(svc.payment_order_status(query.get("token") or "", query.get("reference") or ""))
                 return
             if path == "/api/meta" and method == "GET":
                 self._json({"ok": True, "app": APP_NAME, "version": VERSION, **svc.meta(), **svc.stats(),
@@ -310,6 +332,10 @@ class ForjaHandler(BaseHTTPRequestHandler):
                 self._error(405, "Método no permitido.")
                 return
             self._serve_static(path)
+        except PaymentConfigError as exc:
+            self._error(400, str(exc))
+        except PaymentError as exc:
+            self._error(502, str(exc))
         except ValidationError as exc:
             self._error(400, str(exc))
         except NotFoundError as exc:

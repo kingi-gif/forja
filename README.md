@@ -3,8 +3,10 @@
 ## Descargar desde GitHub
 
 - **Última versión (Releases):** https://github.com/kingi-gif/forja/releases/latest
+  - Descarga directa Windows: https://github.com/kingi-gif/forja/releases/latest/download/Forja-0.9.1-windows-x64.exe
   - Linux: `Forja-<versión>-x86_64.AppImage` o `forja-<versión>-linux-x86_64.tar.gz`
-  - Windows: `forja-<versión>-windows-portable.zip`
+  - **Windows (recomendado): `Forja-<versión>-windows-x64.exe`** (incluye Python embebido; doble clic y listo)
+  - Windows portable: `forja-<versión>-windows-portable.zip` (requiere Python instalado)
   - Verificación: `SHA256SUMS` y `forja-package.json` en cada release.
 - **Código fuente:** https://github.com/kingi-gif/forja
 
@@ -52,6 +54,7 @@ Datos en `data/forja.db` (SQLite). Acceso en Noctalia como **Forja** y tarjeta c
 - **Modo desarrollador vinculado a la cuenta**: el botón solo aparece a cuentas con modo desarrollador activado; el dueño (`cavazosluis033@gmail.com`) queda vinculado como `LuisTheKing` con las 10 apps oficiales; cada desarrollador activa su alias único desde Mi cuenta, publica y edita con su sesión y solo ve sus propias ventas/ingresos; `/api/developer` sin token responde 400.
 - **Fichas editables por el desarrollador**: banner, color de acento, etiquetas, capturas, video, precio y descuentos con fecha de fin; Forja sugiere descuentos automáticamente.
 - **Compras locales**: precio con descuento, comisión/payout, licencia `FORJA-…`, comprobante y correo al comprador (simulado en local; Gmail/Resend en internet).
+- **Pagos reales con Stripe y Mercado Pago** (`forja/payments.py`): checkout real por `POST /api/payments/checkout` (local) y webhooks firmados/idempotentes en `POST /api/payments/webhook/stripe|mercadopago`; al confirmar el pago se crea la compra con comisión Forja y payout del desarrollador, se emite la licencia y se envía el recibo automático por Gmail. Las claves se leen **solo de variables de entorno** (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`); nunca se guardan en disco, base de datos ni respuestas. Estado sin secretos en `GET /api/payments/status`; consulta de orden en `GET /api/payments/order?token=...&reference=...`. Si Gmail no está configurado, el recibo queda en la bandeja local (`email_outbox`).
 - **Términos y condiciones** por app y visibles en Forja (`/api/terms`).
 - **Análisis anti-malware automático** (`forja/scanner.py`):
   - SHA-256 del paquete.
@@ -64,6 +67,7 @@ Datos en `data/forja.db` (SQLite). Acceso en Noctalia como **Forja** y tarjeta c
   - `GET /api/submissions`, `POST /api/submissions`, `GET /api/submissions/{id}`.
   - `GET /api/developer?token=` (solo cuenta vinculada), `GET/POST /api/apps/{slug}/reviews`, `POST /api/system/install|uninstall`, `GET /api/system/actions`.
   - `GET /api/home?token=`, `POST /api/account/register|/api/account/login|/api/account/password`, `POST /api/account/2fa/setup|enable|disable|verify|send-code`, `POST /api/account/email/send-code|verify`, `POST /api/account/phone/send-code|verify`, `POST /api/developer/activate|deactivate`, `GET /api/account/me?token=`, `POST /api/account/wishlist`, `POST /api/account/purchase`, `POST /api/developer/apps/{slug}`.
+  - `GET /api/payments/status`, `POST /api/payments/checkout`, `GET /api/payments/order`, `POST /api/payments/webhook/stripe`, `POST /api/payments/webhook/mercadopago`.
   - Escrituras solo desde local (403 desde red); los paquetes nunca se ejecutan al analizarlos.
 - PWA instalable con manifest y service worker (nunca cachea `/api/`).
 

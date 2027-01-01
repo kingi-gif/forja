@@ -19,7 +19,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from . import APP_NAME, COMMISSION_BPS, OWNER
+from . import APP_NAME, COMMISSION_BPS, OWNER, payments
 
 OWNER_EMAIL = "cavazosluis033@gmail.com"
 AI_ADDON_SECRET = "forja-brawlhalla-ia-v1-2027-local"
@@ -1087,6 +1087,358 @@ class ForjaService:
                 )
             return self._account_payload(conn, acc)
 
+    def _deliver_receipt(self, email_id: int) -> dict[str, Any]:
+        """Envía el recibo por Gmail si está configurado; si falla, lo deja en la bandeja local."""
+        adapter = payments.GmailAdapter()
+        if not adapter.configured:
+            return {"queued": True, "sent": False, "provider": "local-demo"}
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT * FROM email_outbox WHERE id = ?", (int(email_id),)).fetchone()
+        if row is None:
+            return {"queued": False, "sent": False, "provider": "local-demo", "error": "No se encontró el correo en la bandeja."}
+        try:
+            adapter.send_email(row["to_email"], row["subject"], row["body"], payments.text_to_html(row["body"]))
+        except payments.PaymentError as exc:
+            return {"queued": True, "sent": False, "provider": "local-demo", "error": str(exc)}
+        with self._lock, self._conn() as conn:
+            conn.execute("UPDATE email_outbox SET provider = 'gmail', sent = 1 WHERE id = ?", (int(email_id),))
+        return {"queued": True, "sent": True, "provider": "gmail"}
+
+    def payments_status(self) -> dict[str, Any]:
+        """Estado de pagos reales y Gmail, sin exponer nunca claves."""
+        status = payments.gateway_status()
+        status["commission"] = {
+            "base_pct": round(BASE_COMMISSION_BPS / 100.0, 2),
+            "min_pct": round(MIN_COMMISSION_BPS / 100.0, 2),
+            "free_apps_pct": 0.0,
+            "schedule": [
+                {"apps": 0, "pct": 5.0}, {"apps": 1, "pct": 4.0}, {"apps": 2, "pct": 3.0},
+                {"apps": 3, "pct": 2.0}, {"apps": 4, "pct": 1.0}, {"apps": 5, "pct": 0.5},
+            ],
+            "note": "La comisión de Forja se calcula por desarrollador y app; la comisión de la pasarela la cobra Stripe o Mercado Pago aparte.",
+        }
+        status["flow"] = {
+            "checkout": "POST /api/payments/checkout",
+            "order": "GET /api/payments/order?token=...&reference=...",
+            "webhooks": ["POST /api/payments/webhook/stripe", "POST /api/payments/webhook/mercadopago"],
+            "status": "GET /api/payments/status",
+        }
+        return status
+
+    @staticmethod
+    def _order_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "reference": row["reference"], "app_slug": row["app_slug"], "kind": row["kind"],
+            "addon_key": row["addon_key"], "provider": row["provider"], "status": row["status"],
+            "amount_cents": int(row["amount_cents"] or 0), "currency": row["currency"],
+            "commission_bps": int(row["commission_bps"] or 0),
+            "commission_pct": round(int(row["commission_bps"] or 0) / 100.0, 2),
+            "fee_cents": int(row["fee_cents"] or 0), "payout_cents": int(row["payout_cents"] or 0),
+            "checkout_url": row["checkout_url"], "provider_payment_id": row["provider_payment_id"],
+            "created_at": row["created_at"], "updated_at": row["updated_at"], "paid_at": row["paid_at"],
+        }
+
+    def create_payment_checkout(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Crea una orden local y una sesión/preferencia real en Stripe o Mercado Pago."""
+        if not isinstance(data, dict):
+            raise ValidationError("Datos de pago inválidos.")
+        token = str(data.get("token") or "").strip()
+        slug = str(data.get("app_slug") or "").strip()
+        provider = str(data.get("provider") or "").strip().lower()
+        if provider in ("mp", "mercado_pago", "mercado-pago"):
+            provider = "mercadopago"
+        if provider not in ("stripe", "mercadopago"):
+            raise ValidationError("Elige un método de pago real: Stripe o Mercado Pago.")
+        kind = str(data.get("kind") or ("addon" if data.get("addon_key") else "app")).strip().lower()
+        if kind not in ("app", "addon"):
+            raise ValidationError("Tipo de compra inválido.")
+        addon_key = str(data.get("addon_key") or "ai").strip().lower()[:20] or "ai"
+        now = _now()
+        with self._lock, self._conn() as conn:
+            acc = conn.execute("SELECT * FROM accounts WHERE token = ?", (token,)).fetchone()
+            if acc is None:
+                raise NotFoundError("Inicia sesión con tu correo para pagar y guardar tus apps.")
+            ar = conn.execute("SELECT * FROM apps WHERE slug = ? AND status = 'publicada'", (slug,)).fetchone()
+            if ar is None:
+                raise NotFoundError("La app no existe en Forja.")
+            rating, cnt = self._rating_summary(conn, slug)
+            app = self._app_dict(ar, rating=rating, reviews_count=cnt)
+            is_own = (
+                ((acc["role"] or "user") == "owner")
+                or (bool(acc["developer_mode"]) and str(acc["developer_name"] or "").strip().lower() == str(ar["developer"] or "").strip().lower())
+            )
+            if kind == "app":
+                if is_own:
+                    raise ValidationError("Esta app es tuya: descárgala gratis sin pago.")
+                if int(app["final_price_cents"]) <= 0:
+                    raise ValidationError("Esta app es gratuita: añádela directo a tu biblioteca sin pago.")
+                if conn.execute("SELECT 1 FROM library WHERE account_id = ? AND app_slug = ? AND kind = 'owned'", (acc["id"], slug)).fetchone() is not None:
+                    raise ValidationError("Ya tienes esta app en tu biblioteca.")
+                amount = int(app["final_price_cents"])
+                title = app["name"]
+                description = f"Compra de {app['name']} en Forja"
+            else:
+                addon_price = int(ar["addon_price_cents"] or 0)
+                if addon_price <= 0 or not ar["addon_name"]:
+                    raise ValidationError("Esta app no tiene un módulo de pago.")
+                if conn.execute("SELECT 1 FROM addons WHERE account_id = ? AND app_slug = ? AND addon_key = ?",
+                                (acc["id"], slug, addon_key)).fetchone() is not None:
+                    raise ValidationError("Ya tienes este módulo activado.")
+                amount = addon_price
+                title = f"{app['name']} · {ar['addon_name']}"
+                description = f"Módulo {ar['addon_name']} para {app['name']}"
+            bps = int(ar["commission_bps"] or 0)
+            fee = int(round(amount * bps / 10000.0)) if amount > 0 else 0
+            payout = max(0, amount - fee)
+            cursor = conn.execute(
+                "INSERT INTO payment_orders(reference, account_id, app_slug, kind, addon_key, provider, amount_cents, currency, "
+                "commission_bps, fee_cents, payout_cents, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'MXN', ?, ?, ?, 'pending', ?, ?)",
+                (f"PEND-{secrets.token_hex(8)}", acc["id"], slug, kind, addon_key if kind == "addon" else "",
+                 provider, amount, bps, fee, payout, now, now),
+            )
+            order_id = int(cursor.lastrowid)
+            reference = f"FJ-{dt.datetime.now().strftime('%y%m%d')}-{secrets.token_hex(3).upper()}"
+            while conn.execute("SELECT 1 FROM payment_orders WHERE reference = ?", (reference,)).fetchone() is not None:
+                reference = f"FJ-{dt.datetime.now().strftime('%y%m%d')}-{secrets.token_hex(3).upper()}"
+            conn.execute("UPDATE payment_orders SET reference = ? WHERE id = ?", (reference, order_id))
+            buyer_email = acc["email"]
+            app_name = app["name"]
+        adapter = payments.StripeAdapter() if provider == "stripe" else payments.MercadoPagoAdapter()
+        try:
+            result = adapter.create_checkout(
+                reference=reference, amount_cents=amount, title=title,
+                customer_email=buyer_email, description=description, currency="MXN",
+                metadata={"app_slug": slug, "kind": kind, "addon_key": addon_key if kind == "addon" else ""},
+            )
+        except Exception:
+            with self._lock, self._conn() as conn:
+                conn.execute("UPDATE payment_orders SET status = 'failed', updated_at = ? WHERE id = ?", (_now(), order_id))
+            raise
+        session_id = str(result.get("session_id") or result.get("preference_id") or "")
+        checkout_url = str(result.get("checkout_url") or "")
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "UPDATE payment_orders SET checkout_url = ?, provider_session_id = ?, updated_at = ? WHERE id = ?",
+                (checkout_url, session_id, _now(), order_id),
+            )
+            order = conn.execute("SELECT * FROM payment_orders WHERE id = ?", (order_id,)).fetchone()
+        return {
+            "ok": True, "order": self._order_dict(order),
+            "checkout_url": checkout_url, "reference": reference, "provider": provider,
+            "app": {"slug": slug, "name": app_name}, "kind": kind,
+            "note": "Completa el pago en la pasarela. Al confirmarse el webhook se genera tu licencia y se envía el recibo.",
+        }
+
+    def payment_order_status(self, token: str, reference: str) -> dict[str, Any]:
+        token = str(token or "").strip()
+        reference = str(reference or "").strip()
+        if not reference:
+            raise ValidationError("Indica la referencia de la orden.")
+        with self._lock, self._conn() as conn:
+            acc = conn.execute("SELECT * FROM accounts WHERE token = ?", (token,)).fetchone()
+            if acc is None:
+                raise NotFoundError("La sesión no es válida.")
+            row = conn.execute(
+                "SELECT * FROM payment_orders WHERE reference = ? AND account_id = ?",
+                (reference, acc["id"]),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError("La orden de pago no existe.")
+            purchase_row = conn.execute("SELECT * FROM purchases WHERE reference = ? AND account_id = ? ORDER BY id DESC LIMIT 1",
+                                        (reference, acc["id"])).fetchone()
+            purchase = None
+            if purchase_row is not None:
+                purchase = dict(purchase_row)
+                try:
+                    purchase["receipt"] = json.loads(purchase_row["receipt_json"] or "{}")
+                except Exception:
+                    purchase["receipt"] = {}
+                purchase.pop("receipt_json", None)
+        return {"ok": True, "order": self._order_dict(row), "purchase": purchase}
+
+    def _fulfill_paid_order(self, conn: sqlite3.Connection, order: sqlite3.Row, payment_id: str) -> dict[str, Any]:
+        acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (order["account_id"],)).fetchone()
+        ar = conn.execute("SELECT * FROM apps WHERE slug = ?", (order["app_slug"],)).fetchone()
+        if acc is None or ar is None:
+            raise NotFoundError("La cuenta o la app de la orden ya no existen.")
+        slug = order["app_slug"]
+        rating, cnt = self._rating_summary(conn, slug)
+        app = self._app_dict(ar, rating=rating, reviews_count=cnt)
+        now = _now()
+        reference = order["reference"]
+        provider = order["provider"]
+        amount = int(order["amount_cents"] or 0)
+        fee = int(order["fee_cents"] or 0)
+        payout = int(order["payout_cents"] or 0)
+        bps = int(order["commission_bps"] or 0)
+        currency = order["currency"] or "MXN"
+        provider_label = "Stripe" if provider == "stripe" else "Mercado Pago"
+        addon_payload = None
+        if order["kind"] == "addon":
+            addon_key = order["addon_key"] or "ai"
+            license_key = self._make_ai_addon_code()
+            receipt = {
+                "reference": reference, "app": f"{app['name']} · {ar['addon_name']}", "app_slug": slug,
+                "developer": app["developer"], "buyer_email": acc["email"], "buyer_name": acc["name"],
+                "amount_cents": amount, "fee_cents": fee, "payout_cents": payout, "commission_bps": bps,
+                "currency": currency, "license_key": license_key, "provider": provider,
+                "payment_id": str(payment_id or ""), "date": now, "addon_name": ar["addon_name"],
+                "addon_key": addon_key,
+                "note": f"Pago confirmado con {provider_label}. Recibo automático generado por Forja.",
+            }
+            cur = conn.execute(
+                "INSERT INTO purchases(account_id, app_slug, amount_cents, fee_cents, payout_cents, commission_bps, provider, reference, license_key, receipt_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (acc["id"], slug, amount, fee, payout, bps, provider, reference, license_key,
+                 json.dumps(receipt, ensure_ascii=False), now),
+            )
+            pid = int(cur.lastrowid)
+            conn.execute(
+                "INSERT OR IGNORE INTO addons(account_id, app_slug, addon_key, license_key, created_at) VALUES (?, ?, ?, ?, ?)",
+                (acc["id"], slug, addon_key, license_key, now),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO library(account_id, app_slug, kind, license_key, created_at) VALUES (?, ?, 'owned', ?, ?)",
+                (acc["id"], slug, f"FORJA-{slug[:8].upper()}-{secrets.token_hex(4).upper()}", now),
+            )
+            subject = f"Tu módulo {ar['addon_name']} para {app['name']} ({reference})"
+            body = (
+                f"Hola {acc['name']},\n\n"
+                f"Pago confirmado con {provider_label}. Gracias por tu compra en Forja.\n\n"
+                f"App: {app['name']}\n"
+                f"Módulo: {ar['addon_name']}\n"
+                f"Importe: ${amount / 100:.2f} {currency}\n"
+                f"Referencia: {reference}\n"
+                f"Código de activación: {license_key}\n"
+                f"Fecha: {now}\n\n"
+                f"Para activarlo: abre Brawlhalla Coach → Ajustes IA → «Activar Análisis con IA» y pega el código.\n"
+                f"— Forja · Creado por LuisTheKing"
+            )
+            addon_payload = {"app_slug": slug, "addon_key": addon_key, "name": ar["addon_name"], "license_key": license_key}
+        else:
+            license_key = f"FORJA-{slug[:8].upper()}-{secrets.token_hex(4).upper()}"
+            receipt = {
+                "reference": reference, "app": app["name"], "app_slug": slug, "developer": app["developer"],
+                "buyer_email": acc["email"], "buyer_name": acc["name"], "amount_cents": amount,
+                "fee_cents": fee, "payout_cents": payout, "commission_bps": bps, "currency": currency,
+                "license_key": license_key, "provider": provider, "payment_id": str(payment_id or ""),
+                "discount_pct": app["discount_pct_effective"], "date": now, "is_developer_copy": False,
+                "note": f"Pago confirmado con {provider_label}. Recibo automático generado por Forja.",
+            }
+            cur = conn.execute(
+                "INSERT INTO purchases(account_id, app_slug, amount_cents, fee_cents, payout_cents, commission_bps, provider, reference, license_key, receipt_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (acc["id"], slug, amount, fee, payout, bps, provider, reference, license_key,
+                 json.dumps(receipt, ensure_ascii=False), now),
+            )
+            pid = int(cur.lastrowid)
+            conn.execute(
+                "INSERT OR IGNORE INTO library(account_id, app_slug, kind, license_key, created_at) VALUES (?, ?, 'owned', ?, ?)",
+                (acc["id"], slug, license_key, now),
+            )
+            conn.execute("DELETE FROM library WHERE account_id = ? AND app_slug = ? AND kind = 'wishlist'", (acc["id"], slug))
+            conn.execute("UPDATE apps SET sales_count = sales_count + 1 WHERE slug = ?", (slug,))
+            subject = f"Tu compra en Forja: {app['name']} ({reference})"
+            body = (
+                f"Hola {acc['name']},\n\n"
+                f"Pago confirmado con {provider_label}. Gracias por tu compra en Forja.\n\n"
+                f"App: {app['name']} ({app['developer']})\n"
+                f"Importe: ${amount / 100:.2f} {currency}\n"
+                f"Referencia: {reference}\n"
+                f"Licencia: {license_key}\n"
+                f"Fecha: {now}\n\n"
+                f"Guarda este correo como comprobante. Puedes restaurar tus apps iniciando sesión con {acc['email']}.\n"
+                f"— Forja · Creado por LuisTheKing"
+            )
+        email_cur = conn.execute(
+            "INSERT INTO email_outbox(to_email, subject, body, provider, sent, created_at) VALUES (?, ?, ?, 'local-demo', 0, ?)",
+            (acc["email"], subject, body, now),
+        )
+        email_id = int(email_cur.lastrowid)
+        return {
+            "purchase": {
+                "id": pid, "reference": reference, "license_key": license_key,
+                "amount_cents": amount, "fee_cents": fee, "payout_cents": payout,
+                "provider": provider, "receipt": receipt,
+            },
+            "addon": addon_payload,
+            "email_id": email_id,
+            "email_queued": {"to": acc["email"], "subject": subject, "body": body},
+        }
+
+    def handle_payment_webhook(self, provider: str, payload: bytes | str, headers: dict[str, Any] | None = None,
+                               query: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Procesa webhooks de Stripe/Mercado Pago de forma idempotente y entrega el recibo."""
+        provider = str(provider or "").strip().lower()
+        if provider not in ("stripe", "mercadopago"):
+            raise ValidationError("Pasarela de pago desconocida.")
+        adapter = payments.StripeAdapter() if provider == "stripe" else payments.MercadoPagoAdapter()
+        event = adapter.verify_webhook(payload, headers or {}, query or {})
+        status = str(event.get("status") or "ignored")
+        if status == "ignored":
+            return {"ok": True, "ignored": True, "provider": provider, "event_type": event.get("type") or "",
+                    "status": "ignored"}
+        reference = str(event.get("reference") or "").strip()
+        if not reference:
+            raise ValidationError("El webhook no incluye la referencia de la compra.")
+        event_id = str(event.get("event_id") or "")[:240]
+        now = _now()
+        fulfillment = None
+        result: dict[str, Any] = {"ok": True, "provider": provider, "reference": reference,
+                                  "event_id": event_id, "event_type": event.get("type") or ""}
+        with self._lock, self._conn() as conn:
+            order = conn.execute("SELECT * FROM payment_orders WHERE reference = ?", (reference,)).fetchone()
+            if order is None:
+                raise NotFoundError("La orden de pago no existe.")
+            if order["provider"] != provider:
+                raise ValidationError("La pasarela del webhook no coincide con la orden.")
+            order_status = str(order["status"] or "")
+            event_status = status
+            if event_status == "paid":
+                amount = event.get("amount_cents")
+                if amount is not None and int(amount) != int(order["amount_cents"] or 0):
+                    raise ValidationError("El monto confirmado por la pasarela no coincide con la orden.")
+                currency = str(event.get("currency") or "").upper()
+                if currency and str(order["currency"] or "").upper() and currency != str(order["currency"]).upper():
+                    raise ValidationError("La moneda confirmada por la pasarela no coincide con la orden.")
+            cur_event = conn.execute(
+                "INSERT OR IGNORE INTO payment_events(provider, event_id, reference, status, created_at) VALUES (?, ?, ?, ?, ?)",
+                (provider, event_id, reference, event_status, now),
+            )
+            if int(cur_event.rowcount or 0) == 0:
+                return {"ok": True, "duplicate": True, "status": order_status, "reference": reference,
+                        "provider": provider, "message": "Evento ya procesado."}
+            if order_status == "paid":
+                result.update({"duplicate": True, "status": "paid", "message": "La orden ya estaba pagada."})
+                return result
+            if event_status == "paid":
+                conn.execute(
+                    "UPDATE payment_orders SET status = 'paid', provider_payment_id = ?, paid_at = ?, updated_at = ? WHERE id = ?",
+                    (str(event.get("payment_id") or ""), now, now, order["id"]),
+                )
+                order_paid = conn.execute("SELECT * FROM payment_orders WHERE id = ?", (order["id"],)).fetchone()
+                fulfillment = self._fulfill_paid_order(conn, order_paid, str(event.get("payment_id") or ""))
+                result.update({"status": "paid"})
+            elif event_status in ("failed", "cancelled"):
+                if order_status == "pending":
+                    conn.execute("UPDATE payment_orders SET status = 'failed', updated_at = ? WHERE id = ?", (now, order["id"]))
+                result.update({"status": "failed" if order_status == "pending" else order_status})
+            elif event_status == "refunded":
+                conn.execute("UPDATE payment_orders SET status = 'refunded', updated_at = ? WHERE id = ?", (now, order["id"]))
+                result.update({"status": "refunded"})
+            else:
+                result.update({"status": order_status})
+        if fulfillment is not None:
+            delivery = self._deliver_receipt(fulfillment["email_id"])
+            email_queued = dict(fulfillment["email_queued"])
+            email_queued.update(delivery)
+            result["purchase"] = fulfillment["purchase"]
+            result["email_queued"] = email_queued
+            if fulfillment.get("addon"):
+                result["addon"] = fulfillment["addon"]
+        return result
+
     def purchase_app(self, data: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise ValidationError("Datos de compra inválidos.")
@@ -1157,17 +1509,24 @@ class ForjaService:
                 f"Guarda este correo como comprobante. Puedes restaurar tus apps iniciando sesión con {acc['email']}.\n"
                 f"— Forja · Creado por LuisTheKing"
             )
-            conn.execute(
+            email_cur = conn.execute(
                 "INSERT INTO email_outbox(to_email, subject, body, provider, sent, created_at) VALUES (?, ?, ?, 'local-demo', 0, ?)",
                 (acc["email"], subject, body, now),
             )
+            email_id = int(email_cur.lastrowid)
             payload = self._account_payload(conn, conn.execute("SELECT * FROM accounts WHERE id = ?", (acc["id"],)).fetchone())
             payload["purchase"] = {
                 "id": pid, "reference": reference, "license_key": license_key,
                 "amount_cents": amount, "fee_cents": fee, "payout_cents": payout, "receipt": receipt,
             }
             payload["email_queued"] = {"to": acc["email"], "subject": subject, "body": body}
-            return payload
+        delivery = self._deliver_receipt(email_id)
+        payload["email_queued"].update(delivery)
+        for item in payload.get("outbox") or []:
+            if item.get("id") == email_id:
+                item["provider"] = delivery.get("provider", item.get("provider"))
+                item["sent"] = 1 if delivery.get("sent") else item.get("sent", 0)
+        return payload
 
     @staticmethod
     def _make_ai_addon_code() -> str:
@@ -1239,10 +1598,11 @@ class ForjaService:
                 f"Para activarlo: abre Brawlhalla Coach → Ajustes IA → «Activar Análisis con IA» y pega el código.\n"
                 f"— Forja · Creado por LuisTheKing"
             )
-            conn.execute(
+            email_cur = conn.execute(
                 "INSERT INTO email_outbox(to_email, subject, body, provider, sent, created_at) VALUES (?, ?, ?, 'local-demo', 0, ?)",
                 (acc["email"], subject, body, now),
             )
+            email_id = int(email_cur.lastrowid)
             payload = self._account_payload(conn, conn.execute("SELECT * FROM accounts WHERE id = ?", (acc["id"],)).fetchone())
             payload["purchase"] = {
                 "id": pid, "reference": reference, "license_key": license_key,
@@ -1250,7 +1610,13 @@ class ForjaService:
             }
             payload["addon"] = {"app_slug": slug, "addon_key": addon_key, "name": ar["addon_name"], "license_key": license_key}
             payload["email_queued"] = {"to": acc["email"], "subject": subject, "body": body}
-            return payload
+        delivery = self._deliver_receipt(email_id)
+        payload["email_queued"].update(delivery)
+        for item in payload.get("outbox") or []:
+            if item.get("id") == email_id:
+                item["provider"] = delivery.get("provider", item.get("provider"))
+                item["sent"] = 1 if delivery.get("sent") else item.get("sent", 0)
+        return payload
 
     def update_developer_app(self, slug: str, data: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data, dict):

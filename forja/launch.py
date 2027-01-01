@@ -21,8 +21,23 @@ PORT_RANGE = 12
 
 
 def _open_native_window(url: str) -> bool:
-    """Abre la app en una ventana propia de escritorio (GTK+WebKit2), sin navegador."""
+    """Abre Forja en una ventana propia: GTK+WebKit2 en Linux, Edge/Chrome app-mode en Windows/macOS."""
     import shutil as _shutil
+    if sys.platform.startswith("win"):
+        roots = [os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")]
+        for base in roots:
+            if not base:
+                continue
+            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+                exe = os.path.join(base, rel)
+                if os.path.exists(exe):
+                    try:
+                        subprocess.Popen([exe, f"--app={url}", "--window-size=1280,840", "--no-first-run"],
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        return True
+                    except Exception:
+                        pass
+        return False
     _bin = _shutil.which("edith-app-window") or os.path.expanduser("~/.local/bin/edith-app-window")
     if not os.path.exists(_bin):
         return False
